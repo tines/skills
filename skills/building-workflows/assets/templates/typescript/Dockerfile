@@ -3,7 +3,7 @@ FROM oven/bun:1.4.4
 WORKDIR /app
 
 # Db2’s native driver needs libxml2, and its installer invokes the local Bun binary.
-RUN apt-get update && apt-get install -y --no-install-recommends curl jq sqlite3 apt zlib1g libxml2 && \
+RUN apt-get update && apt-get install -y --no-install-recommends curl jq sqlite3 apt zlib1g libzstd1 libxml2 && \
     rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log /var/cache/ldconfig/aux-cache && \
     ln -s /usr/local/bin/bun ./bun
 COPY package.json* bun.lock* ./
