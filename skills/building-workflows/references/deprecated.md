@@ -1,0 +1,11 @@
+# Deprecated step features
+
+Some existing steps use features that 3B still runs but no longer offers for new steps. When you are already changing such a step, move it off the deprecated feature as part of that change and run the step to confirm it behaves as before. Leave steps you aren’t otherwise changing as they are.
+
+## `FROM 3b/base`
+
+A Dockerfile that starts with `FROM 3b/base` uses a retired format that still builds but takes two to three times as long as a template Dockerfile, both from scratch and after an edit. When a template matches the step’s runtime, move the step to that template’s Dockerfile. Carry over anything the step added, such as packages, build commands, and `VOLUME` lines, and keep its files and command working. A legacy `RUN --mount=type=cache,target=<name>` puts `<name>` in the image, so move packages into the template’s manifest, write other build output without a cache mount, and call the template’s `bun` or `python` rather than copies the old Dockerfile downloaded, such as `./python/bin/python3`.
+
+## `concurrency=exclusive`
+
+`VOLUME ["<name>:concurrency=exclusive"]` makes writers of the volume take turns for the whole step, so every waiting run also waits through the holder’s connector calls and downloads. It only works on volumes created before 2026-10-16. Remove the option and coordinate writes the way `workflow-volume-design` describes: lock a shared file while reading and changing it, open SQLite on the volume and write in a `BEGIN IMMEDIATE` transaction, and give new records unique paths, which need no lock. A step that keeps `concurrency=exclusive` doesn’t share its file locks with other steps, so change every step in the workflow that writes the volume with it at once. If a step in another workflow in the space also writes the volume with `concurrency=exclusive`, leave the step as it is and tell the user. A locked file can publish apart from the rest of its step’s changes, so this works only when the step’s changes to each shared file stand on their own. When files must change together, keep the step as it is and tell the user, because combining them changes a layout that Live data and other steps in the space may depend on. On a read-only mount the option does nothing, so drop it there too.
