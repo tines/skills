@@ -1,7 +1,7 @@
 FROM oven/bun:1.4.4
 
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends curl jq sqlite3 apt zlib1g libzstd1 && \
+RUN apt-get update && apt-get install -y --no-install-recommends curl jq sqlite3 apt base-files libc6 libc-bin tzdata zlib1g libzstd1 libssl3t64 openssl openssl-provider-legacy passwd login.defs && \
     rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 COPY package.json bun.lock* ./
 RUN --mount=type=cache,target=/root/.bun/install/cache --mount=type=tmpfs,target=/tmp bun install
