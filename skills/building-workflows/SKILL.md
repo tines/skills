@@ -82,7 +82,7 @@ pinned = true
 - `timeout`: accepts 1–300 seconds and defaults to 45.
 - `retry_seconds`: accepts at most 10 whole-second delays from 1–1,800. Each value schedules another whole-step attempt after a runtime command exits nonzero, so `[1, 2, 3]` permits four attempts. It does not retry builds, step tests, timeouts, out-of-memory failures, or missing commands. Use it only when replaying side effects is safe.
 - `links`: names downstream step directories. Do not list the same target twice.
-- `connectors`: is managed by connector tooling, never by hand.
+- Use connector tooling to manage `connectors`. It writes the workflow alias in `name` and the connector type in `type`.
 - `pinned`: places a typed route first on the Links page; the UI normally manages it.
 
 ## Process and link semantics
