@@ -36,6 +36,7 @@ Skills can target different Tines products. Check each skill’s `compatibility`
 | [`mcp-client`](skills/mcp-client/)                         | Call remote MCP servers over streamable HTTP from a 3B workflow.                              |
 | [`workflow-discovery`](skills/workflow-discovery/)         | Turn an automation idea into a clear workflow brief and practical design.                     |
 | [`workflow-volume-design`](skills/workflow-volume-design/) | Design reliable filesystem state, named volumes, SQLite stores, and concurrent file handling. |
+| [`workflow-volume-live`](skills/workflow-volume-live/)     | Explain when volume writes become visible and when to publish during a step.                  |
 
 ### Operate and improve workflows
 
