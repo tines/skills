@@ -94,9 +94,7 @@ export async function readHistory(
   return { messages, steps };
 }
 
-// Append-only so concurrent requests on the same conversation interleave at
-// record boundaries instead of clobbering each other.
-export async function appendRecords(
+async function appendRecords(
   path: string,
   records: TranscriptRecord[]
 ): Promise<void> {
@@ -104,4 +102,56 @@ export async function appendRecords(
   await mkdir(dirname(path), { recursive: true });
   const lines = records.map((r) => JSON.stringify(r)).join("\n");
   await appendFile(path, `${lines}\n`);
+}
+
+export type TranscriptWriter = ReturnType<typeof transcriptWriter>;
+
+// Records each model request as it finishes, so a step reading the transcript
+// on the live `conversations` volume sees the turn so far. The caller’s message
+// goes in with the first request that produced messages, because a request
+// rejected for context length must leave it out.
+export function transcriptWriter({
+  path,
+  userMessage,
+  startedAt,
+  startTurn,
+}: {
+  path: string;
+  userMessage: ModelMessage | null;
+  startedAt: number;
+  startTurn: number;
+}) {
+  let pendingUserMessage = userMessage;
+  let turn = startTurn;
+  let written: Promise<void> = Promise.resolve();
+  const takeUserMessage = (): TranscriptRecord[] => {
+    const records: TranscriptRecord[] = pendingUserMessage
+      ? [{ kind: "message", at: startedAt, message: pendingUserMessage }]
+      : [];
+    pendingUserMessage = null;
+    return records;
+  };
+  return {
+    step(messages: ModelMessage[], usage: LanguageModelUsage): Promise<void> {
+      turn += 1;
+      const records: TranscriptRecord[] = [
+        ...(messages.length > 0 ? takeUserMessage() : []),
+        ...messages.map(
+          (message): TranscriptRecord => ({
+            kind: "message",
+            at: Date.now(),
+            message,
+          })
+        ),
+        { kind: "usage", at: Date.now(), turn, usage: normaliseUsage(usage) },
+      ];
+      written = written.then(() => appendRecords(path, records));
+      return written;
+    },
+    async finish({ keepUserMessage }: { keepUserMessage: boolean }) {
+      await written;
+      const records = takeUserMessage();
+      if (keepUserMessage) await appendRecords(path, records);
+    },
+  };
 }

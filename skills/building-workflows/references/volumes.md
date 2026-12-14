@@ -1,8 +1,8 @@
 # Volumes
 
-By default a step publishes on success. A file lock can hand off a changed file earlier. A writable mount with `publish=live` also shares changes while the step runs. Follow `workflow-volume-live` before adding it.
+A step writes through a private view and publishes its changes when it succeeds. `VOLUME ["state"]` allows overlapping writers. When two overlapping runs create, change, or delete the same file, the one that publishes second fails with a conflict and none of that publication’s changes are saved, unless the runs took turns under a file lock on it. Give independent inputs unique paths, use one claim file per key when only one request may win, lock a shared file while changing it in place, and move shared database updates and cleanup to bounded background work when the product allows it. `workflow-volume-design` describes these patterns.
 
-`VOLUME ["state"]` allows overlapping writers. When two overlapping runs create, change, or delete the same file, the one that publishes second fails with a conflict unless the runs took turns under a file lock on it. The conflict rejects that publication without undoing earlier ones. Give independent inputs unique paths, use one claim file per key when only one request may win, lock a shared file while changing it in place, and move shared database updates and cleanup to bounded background work when the product allows it. `workflow-volume-design` describes these patterns.
+A mount with `publish=live`, as in `VOLUME ["conversations:publish=live"]`, shares its changes while the step runs. Follow `workflow-volume-live` before adding it.
 
 ## Draft storage
 

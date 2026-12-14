@@ -1,10 +1,21 @@
-import { type ModelMessage, stepCountIs, streamText, type Tool } from "ai";
+import {
+  type LanguageModelUsage,
+  type ModelMessage,
+  stepCountIs,
+  streamText,
+  type Tool,
+} from "ai";
 import { z } from "zod";
 import { readAgentConfig } from "./config";
 import { resolveModel } from "./model";
 import type { ResponseStream } from "./response";
 import { streamResponse } from "./streamResponse";
-import { emptyUsage, readHistory } from "./transcript";
+import {
+  emptyUsage,
+  readHistory,
+  type TranscriptWriter,
+  transcriptWriter,
+} from "./transcript";
 import { loadTools } from "./tools";
 
 // The platform kills the step at work.timeoutMs (capped at 5 minutes); we stop a
@@ -77,6 +88,12 @@ export async function runAgent({
   const wallClock = setTimeout(() => controller.abort(), WALL_CLOCK_MS);
   wallClock.unref();
   const startedAt = Date.now();
+  const transcript = transcriptWriter({
+    path: transcriptFile,
+    userMessage,
+    startedAt,
+    startTurn: history.steps,
+  });
 
   const result = streamText({
     model,
@@ -93,6 +110,7 @@ export async function runAgent({
       Object.keys(tools).map((name) => [name, { value: context }])
     ),
     onError: () => {},
+    onStepEnd: recordEachStep(transcript, controller),
   });
 
   try {
@@ -100,8 +118,7 @@ export async function runAgent({
       stream: result,
       controller,
       out,
-      transcriptFile,
-      userMessage,
+      transcript,
       startedAt,
       startTurn: history.steps,
       tokenBudget: limits.tokenBudget,
@@ -109,4 +126,19 @@ export async function runAgent({
   } finally {
     clearTimeout(wallClock);
   }
+}
+
+// The SDK drops errors thrown from onStepEnd, so abort rather than keep running
+// tools with nothing recorded.
+export function recordEachStep(
+  transcript: TranscriptWriter,
+  controller: AbortController
+) {
+  return (step: {
+    response: { messages: ModelMessage[] };
+    usage: LanguageModelUsage;
+  }) =>
+    transcript
+      .step(step.response.messages, step.usage)
+      .catch((error) => controller.abort(error));
 }
