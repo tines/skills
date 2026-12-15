@@ -18,47 +18,25 @@ Simpler shapes mean less latency, cost, and breakage — but under-powering is j
 
 ## The agent step
 
-Copy the `agent` template — never hand-roll the model loop, in-process or as a chain of AI steps. The template is the canonical implementation of what a correct agent guarantees:
-
-- **Loops until the model signals done** — a turn ending with no tool call.
-- **Stops at its bounds** — step caps (per run, and across all of a conversation’s runs), token budget, and wall clock end the run with the transcript persisted and a terminal event, never a runaway loop or a mid-write kill.
-- **Streams to a watching caller** — text, reasoning, tool calls and results, and usage flow as they happen, never one blob at the end. A headless run instead writes a single structured result — the stream is noise to downstream steps, and the full trail is in the transcript.
-- **Persists the transcript durably after every model request** — messages, tool calls, results, and the whole usage object (cache and reasoning tokens are priced separately): the audit trail, debugging surface, and cost record. The `conversations` volume publishes live, so other steps see each request as it finishes and a failed run usually keeps the requests it finished. Follow `workflow-volume-live` before putting other files on it.
-- **Isolates conversations by the authenticated caller** — a client-supplied conversation id is never an access check.
-
-You normally touch five things: `system.md` (who the agent is, its tools, and when to stop or ask before an irreversible action), `tools/` (one tool per file — see Tools), `model.json` (provider, model, effort, thinking, run limits), `config.toml` (connect the provider; add a `route` plus `output = true` only when a caller invokes the agent directly — without them it’s a headless node: the upstream step’s output in, one structured result out), and `buildInput` in `agent.ts` — the function **you** own that shapes this workflow’s trigger payload (the upstream step’s output, or the route’s request body) into the agent’s message, tool context, and, for chat, the conversation to continue. The template can’t know that shape, so always write `buildInput` for the workflow at hand rather than leaving the placeholder. The template’s files document themselves — read the comments in the file you’re changing rather than a manual here.
-
-The step has two shapes, and its wiring decides which — the loop keys off how the run arrives, so there’s nothing else to configure. **Interactive** — the run arrived through the agent’s own `route`, so a caller holds the stream: the in-process loop answers the whole turn inside one step run. **Async** — the run arrived headless (from a webhook step, a cron step, or any upstream step): it makes exactly one model request and exits. So wire the shape you mean: a chat agent carries the `route` (plus `output = true`); an async agent NEVER does — its trigger is its own step linked in, and the agent MUST self-loop — see “Async agents”. This is a hard requirement, not a variant to consider.
+The `agent` template provides the model loop, tools, and a live `conversations` volume. Connect the model provider to the agent step. The loop reserves time before the step timeout to save progress. Completed requests usually survive a failure, but a crash can lose unpublished writes. Keep secrets out of transcripts and tool context. See `workflow-volume-live` when extending storage.
 
 Use the latest model generation — check the `claude-api` skill for current ids; most capable by default, a cheaper tier only for routing or classification.
 
 Always put `(AI Agent)` in the step name (e.g. `Answer support ticket (AI Agent)`) so the loop is obvious at a glance — the counterpart to the `(AI)` tag on single-request steps.
 
-## Editing the loop
+## Chat UIs
 
-The loop is real code (`agent.ts`, `runtime/`), and editing it is normal — add a provider in `runtime/model.ts`, restructure the runtime. Whatever you change, the guarantees above must survive. Two mechanics to preserve:
+Copy the agent template’s `chat/` files into a separate `react` step. Design `App.tsx` around the user’s task (see `frontend-design`). Keep `useChat` for history, sending, streaming, and recovery across reloads and tabs. Render `blocks` keyed by `block.id` and use `status` and `busy` for progress and send controls. The hook updates each block in place as text arrives or a tool finishes and follows interrupted connections without resending the message.
 
-- **stdout is the run’s output contract** — an interactive run streams one NDJSON `AgentEvent` per line; a headless run writes exactly one structured `AgentRunResult` object at the end. Nothing else; log to stderr. Anything stray on stdout corrupts the step’s output.
-- **The transcript is written before the platform kills the step** — the loop stops itself under the step timeout to leave that margin. Keep the margin if you change the timing, the timeout, or the persistence.
+The starter calls the agent API at the page’s path plus `/agent`. Both routes need `output = true` and the same authenticated `route_auth`. The agent isolates history by workflow, step directory, and verified email. Only the agent needs the transcript volume. Each history read runs a step, so a single execution slot can delay recovery until the writer finishes.
 
 ## Async agents
 
-Whenever no caller is waiting on the stream — the agent is triggered by a webhook, a cron, or an upstream step (e.g. `GitHub PR webhook → Review PR (AI Agent)`) — the agent MUST self-loop: **link the step back to itself** (its own name in `links` in its `config.toml`), and keep the trigger on its own step — never a `route` on the agent itself. Never let a headless agent run its whole loop inside one step run.
+A headless agent makes one model request per execution. Keep the trigger on a separate step, leave `route` and `output` unset on the agent, and **link the agent back to itself** so it can continue from the transcript.
 
-The template does the rest: each run resumes the conversation from the transcript, makes exactly one model request, and writes a single structured `AgentRunResult` whose `status` — `"running"`, `"done"`, or `"error"` — drives the loop; the contract is documented where it lives, in `runtime/events.ts`. One request per run is what makes the agent durable: a run never races the step timeout, and a failed run resumes from the last completed request instead of restarting the task. And since stdout fans out to every link, a consumer step downstream of the agent runs on every iteration — it acts on the terminal result (`status` no longer `"running"`) and exits with no output otherwise.
+`buildInput` in `agent.ts` maps the trigger to a message, optional conversation ID, and tool context. If distinct events can have identical bodies in one workflow run, supply a stable `requestId` per event. Otherwise the template treats them as retries.
 
-## Conversations
-
-Continuity is server-side, keyed by `conversation_id`: the agent loads the thread’s transcript, appends each turn, and isolates it per authenticated user. A client sends only the new `message` plus the `conversation_id` — **never replay prior turns** (the agent already has them) — and `buildInput` implements that contract by returning the caller’s `conversationId` alongside the message. The same id continues a thread; a new or absent id starts one (the agent mints it and returns `{ type: "conversation", conversationId }` as the first event). Own the id on the client.
-
-## Chat UIs
-
-A custom chat UI talks to the route and never re-implements the loop — build it as a react step (`frontend-design` skill). The stream is NDJSON (one object per line; skip keepalives and unknown `type`s); events are `AgentEvent` in `runtime/events.ts`.
-
-- **Own the `conversation_id` and put it in the URL** (`/chat/<id>`) so threads are linkable and reload-safe; adopt the id from the `conversation` event if you didn’t send one.
-- **Restore on refresh from the server** — a small read route that returns the transcript from storage (keyed by authenticated user and `conversation_id`), not local state alone. Restore the **full trail** — reasoning, tool calls, and results, not just Q&A — since the point is watching the agent work. Stored records are AI-SDK `ModelMessage`s (assistant content is an array of `reasoning`/`text`/`tool-call` parts; tool results are a separate `role:"tool"` message); map them to the same blocks as `AgentEvent`, with the answer the last `text` part.
-- **A refresh or a second tab shows the turn so far** — the live stream can’t be rejoined, but each model request lands in the transcript as it finishes, with the caller’s message on the first. Show what the read route returns and don’t poll it, because each read is a run. A turn with no tool calls appears only once it’s done.
-- **Enforce isolation** — require auth and key any history you store or serve by the authenticated user.
+Every link receives each round’s `AgentRunResult` (see `runtime/events.ts`). The self-loop continues on `running` and stops on `done` or `error`. Downstream steps that need the final answer should exit without output on `running`, use `text` on `done`, and report the failure on `error`. Retries can deliver the same result again, so make side effects idempotent.
 
 ## Tools
 
