@@ -1,12 +1,11 @@
-import type { ModelMessage, TextStreamPart, ToolSet } from "ai";
+import type { TextStreamPart, ToolSet } from "ai";
 import { isPromptTooLongError } from "./contextLimit";
 import type { ResponseStream } from "./response";
 import {
   addUsage,
-  appendRecords,
   emptyUsage,
   normaliseUsage,
-  type TranscriptRecord,
+  type TranscriptWriter,
 } from "./transcript";
 
 function errorMessage(error: unknown): string {
@@ -16,18 +15,15 @@ function errorMessage(error: unknown): string {
 // Kept structural so tests can drive it with a hand-rolled stream.
 type AgentStream = {
   stream: AsyncIterable<TextStreamPart<ToolSet>>;
-  response: PromiseLike<{ messages: ModelMessage[] }>;
 };
 
 // A token-budget or wall-clock abort is a normal termination, so this must
-// always reach the persist + `done` even when the stream throws or `response`
-// rejects on the abort path.
+// always reach the transcript’s finish and `done` even when the stream throws.
 export async function streamResponse({
   stream,
   controller,
   out,
-  transcriptFile,
-  userMessage,
+  transcript,
   startedAt,
   startTurn,
   tokenBudget,
@@ -35,14 +31,12 @@ export async function streamResponse({
   stream: AgentStream;
   controller: AbortController;
   out: ResponseStream;
-  transcriptFile: string;
-  userMessage: ModelMessage | null;
+  transcript: TranscriptWriter;
   startedAt: number;
   startTurn: number;
   tokenBudget: number;
 }): Promise<void> {
   const totals = emptyUsage();
-  const usageRecords: TranscriptRecord[] = [];
   // committedText snapshots finalText only when a turn finishes, so an abort
   // mid-stream reports the last completed turn's answer, not unfinished text.
   let finalText = "";
@@ -106,7 +100,6 @@ export async function streamResponse({
           finishReason = event.finishReason;
           const usage = normaliseUsage(event.usage);
           addUsage(totals, usage);
-          usageRecords.push({ kind: "usage", at: Date.now(), turn, usage });
           out.event({ type: "usage", turn, usage, totals: { ...totals } });
           console.error(
             `turn=${turn} finish=${event.finishReason} in=${usage.inputTokens} out=${usage.outputTokens} cacheRead=${usage.cacheReadTokens} cacheWrite=${usage.cacheWriteTokens} reasoning=${usage.reasoningTokens} total=${totals.totalTokens} elapsedMs=${Date.now() - startedAt}`
@@ -126,22 +119,12 @@ export async function streamResponse({
     emitError(error);
   }
 
-  // On the abort path `response` can reject, so swallow it and persist what we
-  // have rather than drop the write and the `done` event entirely.
-  const response = await Promise.resolve(stream.response).catch(() => null);
-  await appendRecords(transcriptFile, [
-    ...(userMessage && !contextLimitError
-      ? [{ kind: "message", at: startedAt, message: userMessage } as const]
-      : []),
-    ...(response?.messages ?? []).map(
-      (m): TranscriptRecord => ({
-        kind: "message",
-        at: Date.now(),
-        message: m,
-      })
-    ),
-    ...usageRecords,
-  ]);
+  try {
+    await transcript.finish({ keepUserMessage: !contextLimitError });
+  } catch (error) {
+    emitError(error);
+    throw error;
+  }
 
   out.event({ type: "done", totals, text: committedText, finishReason, turn });
 }

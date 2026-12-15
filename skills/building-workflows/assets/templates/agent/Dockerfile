@@ -7,5 +7,5 @@ COPY package.json bun.lock* ./
 RUN --mount=type=cache,target=/root/.bun/install/cache --mount=type=tmpfs,target=/tmp bun install
 COPY --link . .
 
-VOLUME ["conversations"]
+VOLUME ["conversations:publish=live"]
 CMD ["bun", "./agent.ts"]
