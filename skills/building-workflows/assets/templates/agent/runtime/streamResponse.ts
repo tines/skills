@@ -126,5 +126,7 @@ export async function streamResponse({
     throw error;
   }
 
+  if (controller.signal.aborted && finishReason !== "stop")
+    finishReason = "aborted";
   out.event({ type: "done", totals, text: committedText, finishReason, turn });
 }

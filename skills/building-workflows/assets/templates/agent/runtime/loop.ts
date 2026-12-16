@@ -73,8 +73,6 @@ export async function runAgent({
   // A null message is a self-loop continuation: the transcript already ends
   // with the pending tool results, so the model picks up mid-task with no new
   // user turn — exactly as if the loop had never left the step.
-  if (message !== null) out.event({ type: "user-message", text: message });
-
   const userMessage: ModelMessage | null =
     message === null ? null : { role: "user", content: message };
   const messages: ModelMessage[] = userMessage

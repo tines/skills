@@ -1,8 +1,8 @@
-import { appendFile, mkdir } from "node:fs/promises";
+import type { Block } from "../chat/blocks";
+import { appendFileSync, mkdirSync, readFileSync, existsSync } from "node:fs";
+import type { AgentEvent } from "./events";
 import { dirname } from "node:path";
 import type { LanguageModelUsage, ModelMessage } from "ai";
-
-const ROOT = "/storage/conversations";
 
 export type UsageTotals = {
   inputTokens: number;
@@ -13,34 +13,54 @@ export type UsageTotals = {
   reasoningTokens: number;
 };
 
-export type MessageRecord = {
-  kind: "message";
+export type Start = {
+  kind: "start";
   at: number;
-  message: ModelMessage;
+  requestId: string;
+  runId?: string;
+  message: string | null;
+  context?: unknown;
 };
-export type UsageRecord = {
-  kind: "usage";
-  at: number;
-  turn: number;
-  usage: UsageTotals;
-};
-export type TranscriptRecord = MessageRecord | UsageRecord;
 
-function segment(value: string): string {
-  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 128) || "anonymous";
+export type TranscriptRecord =
+  | Start
+  | { kind: "title"; title: string }
+  | { kind: "block"; block: Block; requestId: string; at: number }
+  | { kind: "append"; text: string }
+  | {
+      kind: "end";
+      requestId: string;
+      at: number;
+      status: "running" | "completed" | "failed" | "interrupted";
+      error?: string;
+      result?: Extract<AgentEvent, { type: "done" }>;
+    }
+  | { kind: "message"; at: number; message: ModelMessage }
+  | {
+      kind: "request";
+      at: number;
+      turn: number;
+      messages: ModelMessage[];
+      usage: UsageTotals;
+    };
+
+export function* lines(data: Buffer, offset = 0) {
+  for (let i = 0; i < data.length;) {
+    const end = data.indexOf(10, i);
+    // A killed writer can leave the last JSON line incomplete.
+    if (end === -1) break;
+    const record: TranscriptRecord = JSON.parse(data.toString("utf8", i, end));
+    yield { record, from: offset + i, to: offset + end + 1 };
+    i = end + 1;
+  }
 }
 
-// Isolate transcripts per owner so a caller can never reach another's thread by
-// guessing its conversation id: `owner` is the platform-verified principal for a
-// routed agent (the conversation id alone is caller-controlled, not an isolation
-// boundary). The owner directory carries a hash suffix because sanitization alone
-// can collapse distinct principals (a.b@c and a-b@c) into the same name.
-export function transcriptPath(owner: string, conversation: string): string {
-  const hash = new Bun.CryptoHasher("sha256")
-    .update(owner)
-    .digest("hex")
-    .slice(0, 16);
-  return `${ROOT}/${segment(owner)}-${hash}/${segment(conversation)}.jsonl`;
+export function recordsIn(data: Buffer) {
+  return Array.from(lines(data), ({ record }) => record);
+}
+
+export function appendRecord(path: string, record: TranscriptRecord) {
+  appendFileSync(path, JSON.stringify(record) + "\n");
 }
 
 export function emptyUsage(): UsageTotals {
@@ -76,32 +96,18 @@ export function addUsage(totals: UsageTotals, turn: UsageTotals): void {
   totals.reasoningTokens += turn.reasoningTokens;
 }
 
-// `steps` counts one usage record per model request, across every run of the
-// conversation — the basis for the cross-run maxSteps budget.
-export async function readHistory(
-  path: string
-): Promise<{ messages: ModelMessage[]; steps: number }> {
-  const file = Bun.file(path);
-  if (!(await file.exists())) return { messages: [], steps: 0 };
+export async function readHistory(path: string) {
+  const records = existsSync(path) ? recordsIn(readFileSync(path)) : [];
   const messages: ModelMessage[] = [];
   let steps = 0;
-  for (const line of (await file.text()).split("\n")) {
-    if (!line.trim()) continue;
-    const record = JSON.parse(line) as TranscriptRecord;
+  for (const record of records) {
     if (record.kind === "message") messages.push(record.message);
-    if (record.kind === "usage") steps += 1;
+    if (record.kind === "request") {
+      messages.push(...record.messages);
+      steps = record.turn;
+    }
   }
   return { messages, steps };
-}
-
-async function appendRecords(
-  path: string,
-  records: TranscriptRecord[]
-): Promise<void> {
-  if (records.length === 0) return;
-  await mkdir(dirname(path), { recursive: true });
-  const lines = records.map((r) => JSON.stringify(r)).join("\n");
-  await appendFile(path, `${lines}\n`);
 }
 
 export type TranscriptWriter = ReturnType<typeof transcriptWriter>;
@@ -124,34 +130,33 @@ export function transcriptWriter({
   let pendingUserMessage = userMessage;
   let turn = startTurn;
   let written: Promise<void> = Promise.resolve();
-  const takeUserMessage = (): TranscriptRecord[] => {
-    const records: TranscriptRecord[] = pendingUserMessage
-      ? [{ kind: "message", at: startedAt, message: pendingUserMessage }]
-      : [];
-    pendingUserMessage = null;
-    return records;
-  };
   return {
     step(messages: ModelMessage[], usage: LanguageModelUsage): Promise<void> {
-      turn += 1;
-      const records: TranscriptRecord[] = [
-        ...(messages.length > 0 ? takeUserMessage() : []),
-        ...messages.map(
-          (message): TranscriptRecord => ({
-            kind: "message",
-            at: Date.now(),
-            message,
-          })
-        ),
-        { kind: "usage", at: Date.now(), turn, usage: normaliseUsage(usage) },
-      ];
-      written = written.then(() => appendRecords(path, records));
+      written = written.then(() => {
+        mkdirSync(dirname(path), { recursive: true });
+        const user = messages.length > 0 ? pendingUserMessage : null;
+        appendRecord(path, {
+          kind: "request",
+          at: Date.now(),
+          turn: ++turn,
+          messages: user ? [user, ...messages] : messages,
+          usage: normaliseUsage(usage),
+        });
+        if (user) pendingUserMessage = null;
+      });
       return written;
     },
     async finish({ keepUserMessage }: { keepUserMessage: boolean }) {
       await written;
-      const records = takeUserMessage();
-      if (keepUserMessage) await appendRecords(path, records);
+      if (keepUserMessage && pendingUserMessage) {
+        mkdirSync(dirname(path), { recursive: true });
+        appendRecord(path, {
+          kind: "message",
+          at: startedAt,
+          message: pendingUserMessage,
+        });
+        pendingUserMessage = null;
+      }
     },
   };
 }
