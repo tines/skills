@@ -18,8 +18,8 @@ import {
 } from "./transcript";
 import { loadTools } from "./tools";
 
-// The platform kills the step at work.timeoutMs (capped at 5 minutes); we stop a
-// little under it so the transcript is persisted before we're killed.
+// The platform kills the step at the `timeout` in config.toml, so we stop a little
+// under it and the transcript is persisted before we're killed.
 const WALL_CLOCK_MS = 270 * 1000;
 const SYSTEM_FALLBACK = "You are a helpful assistant.";
 

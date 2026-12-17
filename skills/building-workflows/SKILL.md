@@ -79,7 +79,7 @@ pinned = true
 - `title`: names a route exposed on the Links page; set it whenever `route_type` is present.
 - `cron`: schedules the published step; drafts do not run schedules.
 - `email_address`: gives the step an inbound email trigger; the raw message becomes stdin.
-- `timeout`: accepts 1–300 seconds and defaults to 45.
+- `timeout`: accepts seconds from 1 up to the license’s step limit, which is 300 unless the license raises it, and defaults to 45.
 - `retry_seconds`: accepts at most 10 whole-second delays from 1–1,800. Each value schedules another whole-step attempt after a runtime command exits nonzero, so `[1, 2, 3]` permits four attempts. It does not retry builds, step tests, timeouts, out-of-memory failures, or missing commands. Use it only when replaying side effects is safe.
 - `links`: names downstream step directories. Do not list the same target twice.
 - Use connector tooling to manage `connectors`. It writes the workflow alias in `name` and the connector type in `type`.
