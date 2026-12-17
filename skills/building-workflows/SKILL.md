@@ -66,6 +66,7 @@ cron = "0 * * * *"
 email_address = "support"
 timeout = 60
 retry_seconds = [1, 2, 3]
+cpus = 1
 links = ["Store result", "Notify"]
 connectors = [{ name = "slack", type = "slack" }]
 pinned = true
@@ -81,6 +82,7 @@ pinned = true
 - `email_address`: gives the step an inbound email trigger; the raw message becomes stdin.
 - `timeout`: accepts seconds from 1 up to the license’s step limit, which is 300 unless the license raises it, and defaults to 45.
 - `retry_seconds`: accepts at most 10 whole-second delays from 1–1,800. Each value schedules another whole-step attempt after a runtime command exits nonzero, so `[1, 2, 3]` permits four attempts. It does not retry builds, step tests, timeouts, out-of-memory failures, or missing commands. Use it only when replaying side effects is safe.
+- `cpus`: sizes the step at 1, 2, 4, or 8 vCPUs, with 2 GiB of memory each, and defaults to 1. Set it above 1 only when the user asks for a larger step. The tenant’s license sets the largest size it may run, which you can’t see, and the execute tool always runs at 1 vCPU, so a step above the license passes the execute tool’s run and fails its first real run with a message naming the largest size the license runs. Tell the user that when you set it.
 - `links`: names downstream step directories. Do not list the same target twice.
 - Use connector tooling to manage `connectors`. It writes the workflow alias in `name` and the connector type in `type`.
 - `pinned`: places a typed route first on the Links page; the UI normally manages it.
@@ -103,7 +105,7 @@ Third-party APIs rate-limit, fail transiently, and cut responses short, so a ste
 
 `email_address` is a lowercase local-part of letters, digits, and internal dashes, up to 64 characters; it must begin and end with a letter or digit and be unique in the deployment’s configured inbound-email scope. The full address is deployment-specific.
 
-Each running step is limited to 1 vCPU, 2 GiB of memory with no swap, and 100 MiB per second of network ingress and egress independently, each with a 1 MiB burst. Stream or batch large data and split resource-intensive work across steps. An out-of-memory execution is killed; do not retry the same workload unchanged. `/tmp` and the working directory are memory-backed and count toward that limit, and the figures a process reads from the system are not the step’s limits; `workflow-volume-design` describes how volume reads and writes are costed.
+Each running step is limited to its `cpus`, 2 GiB of memory per vCPU with no swap, and 100 MiB per second of network ingress and egress independently, each with a 1 MiB burst. Stream or batch large data and split resource-intensive work across steps. An out-of-memory execution is killed; do not retry the same workload unchanged. `/tmp` and the working directory are memory-backed and count toward that limit, and the figures a process reads from the system are not the step’s limits; `workflow-volume-design` describes how volume reads and writes are costed.
 
 3B inspects a step’s outbound TLS, so the certificate a step sees from a public server is issued by 3B’s proxy CA, which steps trust. It carries the server’s own validity dates, subject, and DNS and IP names, so expiry checks and hostname verification behave as they would outside 3B, while certificate pinning and checks of the issuer, chain, or fingerprint see the proxy’s certificate. When a connector that could match the server has a trusted certificate uploaded, the step instead sees a certificate named for the host it requested with the proxy’s own dates, and 3B checks the server’s certificate itself. A connector whose URL pattern doesn’t name a single host, such as one with alternatives like `(eu|us)`, counts as matching every server.
 
