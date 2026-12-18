@@ -7,13 +7,18 @@ compatibility: Tines 3B
 
 # Working with Tines Cases
 
-Tines Cases is Tines’ investigation and case-management surface, and Records is the structured-data store alongside it. You reach both through the same **Tines Stories** connector (identifier `tines`) that covers the rest of the Tines API.
+## Choose the connector for the target tenant
 
-## Find the connector first
+Use the connector attached to the conversation or workflow when it supports the requested operation. Otherwise use `searchConnectors` to find an existing connector for the correct Tines tenant. Ask which tenant to use if the target is ambiguous. Only make changes the user requests.
 
-Before writing any call, use the `searchConnectors` tool with the identifier `tines` to find an existing “Tines Stories” connector. Reuse it if one exists. Only if none is found, prompt the user to create one with the `connectStepToApp` tool.
+- **OAuth** (`tinesApp` or `tinesCustomApp`). Follow the connector’s instructions for the Tines Workbench CLI. Inspect the relevant types with `schema describe <name>` and run queries or mutations with `gql`. In a chat, the connector acts as the sender. Unattended workflows use the installed 3B service account. If a personal connection is missing, follow the connector’s account-linking instructions. Never switch identities to bypass a permission error.
+- **REST API** (`tines`). Use the Tines Stories API-key connector for operations that require REST. If the operation needs REST and no matching connector exists, use `connectStepToApp` to prompt for setup. The REST paths below apply only to this connector.
 
-## Read the endpoint doc before you write the call
+## Reply in the originating conversation
+
+For a Tines sidebar thread, answer with `sendPrivateReply`. For a case comment mentioning @3B, use `sendPublicReply` for the shared answer. A private reply to a mention is a temporary notice to the sender. In a 3B web chat, answer in chat unless the user asks you to post a comment.
+
+## Check the REST endpoint before calling it
 
 Payloads have non-obvious fields, so fetch the specific endpoint doc and follow it rather than guessing. The API index the connector points you at links a per-endpoint markdown doc for every case operation and sub-resource (comments, records, subscribers, activities, and so on), and for every record operation. For a conceptual overview of how Cases works, see `https://www.tines.com/docs/cases/overview/`.
 
@@ -25,6 +30,6 @@ Records are structured, queryable tables: a record type defines typed fields, an
 
 For a conceptual overview, see `https://www.tines.com/docs/records/`. Before writing record calls, read `https://www.tines.com/llm/stories/docs/api/records/best-practices.md` — it covers aggregate queries, pagination, filters, rate limits, retention, and linking records to cases.
 
-## Base path
+## REST base path
 
 Cases and records live under `{TINES_URL}/api/…`. Prefer the newest API version an endpoint offers, and don’t fall back to an older version just because the connector’s connection test happens to hit one. Versions vary by endpoint — some case-related operations sit under the newer version while others are still on the older one — so check the endpoint doc for the current version of each call rather than assuming a single base path.
