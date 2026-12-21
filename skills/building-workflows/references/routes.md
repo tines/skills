@@ -2,6 +2,8 @@
 
 The responding step needs `output = true` and must emit a complete HTTP response with `\r\n` line endings and a `\r\n\r\n` separator before the body. Without a reachable output step, 3B returns `202 Accepted` with no body. The status must be 200–599: 3B answers a 1xx response, including a `101` WebSocket upgrade, with `502 Bad Gateway`, because the response is replayed from the step’s stdout rather than negotiated on the caller’s connection. WebSockets are not available; stream a chunked response or have the client poll instead.
 
+Ensure all response bytes have been written to stdout before exiting. In Bun and Node.js, calling `process.exit(0)` immediately after `process.stdout.write()` can truncate the response. Let the process exit naturally instead.
+
 | `route_auth`  | Access                                                    |
 | ------------- | --------------------------------------------------------- |
 | `space`       | Members of the workflow’s space; the default              |
