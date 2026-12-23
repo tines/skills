@@ -1,9 +1,9 @@
 {
   "type": "module",
   "dependencies": {
-    "@ai-sdk/anthropic": "4.0.125",
+    "@ai-sdk/anthropic": "4.0.126",
     "@ai-sdk/provider": "4.0.43",
-    "ai": "7.1.15",
+    "ai": "7.1.16",
     "zod": "4.6.7"
   }
 }

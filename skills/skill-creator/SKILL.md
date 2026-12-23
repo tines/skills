@@ -56,7 +56,7 @@ Write 2–3 realistic prompts — the kind of thing someone would actually type 
 
 ## Saving the skill
 
-When you’ve drafted a skill in chat and the `proposeSkill` tool is available, call it with the name, description, and `SKILL.md` body instead of pasting the skill into your reply for the user to copy into 3B. The chat shows the user the full `SKILL.md` from that call. The user confirms, then reviews the new skill and saves it. Supporting files can be added from the skill’s Files tab afterward.
+When you’ve drafted a skill in chat and the `proposeSkill` tool is available, call it with the name, description, and `SKILL.md` body instead of pasting the skill into your reply for the user to copy into 3B. The chat shows the user the full `SKILL.md` from that call. The user confirms, then reviews the new skill and saves it. Include supporting text files in the same proposal using relative paths. To edit an existing custom skill, use `update_skill` when available. Read each file with `get_skill_file` before replacing it and pass its exact text as `previous_content`. Use the Files tab for binary uploads.
 
 ---
 
