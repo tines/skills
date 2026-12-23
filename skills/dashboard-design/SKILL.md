@@ -15,14 +15,17 @@ For the visual identity — type, palette, spacing, and polish — use the **fro
 
 ## Data pipeline
 
-If the dashboard stores source data or derived views in named volumes, use `workflow-volume-design` for file ownership, bounded updates, retention, and capacity.
+Try a grouped query at the source before downloading pages of records. A monthly trend needs one row per month, even with years of history. Interactive filters and drill-down alone don’t justify importing the underlying records. For a balance over time, look for a starting balance and grouped additions and removals. Explain any estimates or gaps in the history.
 
-- Refresh on a schedule, and let users trigger a refresh on demand. Coalesce concurrent refreshes so they do not stampede the source. Put the schedule on one entry point that fans out to the fetchers, so cadence lives in one place.
-- Fetch incrementally: pull only what's new since the last stored point, but keep a full-backfill path for a cold or empty store.
-- Retry transient source failures with backoff, and never overwrite good data with an empty or failed result — a bad fetch leaves the last good data in place.
-- Store raw source data under a stable schema so display changes don’t force a re-fetch. Keep the inputs to a transform, such as a lookup table, so derived views can be rebuilt when mappings change. Retain only the history the product needs.
-- Aggregate on the fly only while the query remains bounded. When the raw volume is too large to load and roll up per request, query pre-summarized data at the source or precompute bounded rollups during refresh.
-- Let users download the data (e.g. CSV): the processed rows behind the current view (respecting active filters, for finance/reporting) and/or the raw records (for their own analysis).
+- Apply selected filters at the source. Group by the dimension on screen. This avoids fetching every combination of filter values. Batch independent queries when the source counts the batch as fewer calls. For example, Salesforce Composite can run up to five queries in one API call.
+- Drill-down and export work on demand. Fetch a page of matching records when someone selects a mark. Apply the same filters to the full export.
+- For shared dashboards, cache compact summaries and filter choices across visits on a workflow volume when freshness allows. Try 15 minutes for a team dashboard. Show when the data was fetched. Check access on every request. Only reuse results for the same source, access scope, date range and filters. Bound the number of entries.
+- Follow `workflow-volume-design`. Concurrent requests creating the same file can conflict even with a lock. Give first writes unique filenames and consistently pick one published file per cache key (e.g. first by name).
+- Refresh on demand unless freshness or latency warrants a schedule. For a missing or expired entry in an existing file, lock the file, recheck freshness, and claim a short lease before unlocking. Only the lease holder calls the source and saves the result.
+- Retry transient failures with backoff. If a refresh fails or returns incomplete data, keep the last good summary or local copy and its timestamp. Only replace it with an empty result when the source confirms that no records match.
+- While another request refreshes the entry, show the last good result marked stale if allowed. If there’s no usable result yet, return a loading state and have the page retry with bounded backoff.
+- Compare calls and response bytes for a cold load, a repeat from another session and a refresh after expiry. A cache hit should make no upstream requests. Test overlapping loads, including a new filter. Check both the page and the final run status because a volume write can fail after the response.
+- Keep a local copy of individual records only for a concrete need, such as offline access, missing source capabilities, or history the source loses. Bound the initial backfill to the required fields and history, then fetch changes. Account for corrections and deletions. Include periodic reconciliation in the cost even on idle days.
 
 ## Everything is a filter, selection is shared
 

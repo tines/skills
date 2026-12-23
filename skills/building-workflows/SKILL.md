@@ -99,6 +99,8 @@ A step with no trigger receives empty stdin. A route step receives a complete RF
 
 ## External requests
 
+Explore collections with counts and small samples. Try source filters, aggregates, or batch requests before paging through a collection. After a test, check `requests.total` and `requests.response_body_bytes` when available. Treat these as incomplete if `requests.partial` is true. If the step reads many pages to return a few values, try a narrower query and verify it gives the same answer. Include page views, scheduled refreshes, and periodic rebuilds in the daily cost, even when nothing changes. Never silently cap results.
+
 Third-party APIs rate-limit, fail transiently, and cut responses short, so a step that calls one must survive that without losing work. Send every request through one helper with a bounded retry: retry 429, 408, 5xx, timeouts, and dropped connections with exponential backoff and jitter; wait at least as long as `Retry-After` says, whether seconds or an HTTP date; and fail immediately on other 4xx. Read and parse the body inside the retry, because a truncated `200` surfaces only when parsing fails. Size each timeout to what the API needs rather than a short default, and budget every wait, request, and body read against the step’s remaining `timeout`: when the next `Retry-After` or attempt would not fit, fail with an error that says so instead of being killed mid-wait. Retry a write only when it is idempotent or the API accepts an idempotency key. Prefer this to `retry_seconds`, which replays the whole step and every side effect it already made.
 
 ## Other runtime contracts
